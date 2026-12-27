@@ -4,7 +4,14 @@ from copy import deepcopy
 from typing import List, Union
 
 import numpy as np
+from scipy.linalg import orth
 from scipy.spatial import ConvexHull
+
+
+try:
+    from scipy.spatial import QhullError
+except ImportError:  # SciPy 1.7
+    from scipy.spatial.qhull import QhullError
 
 
 def pareto_dominates(a: np.ndarray, b: np.ndarray) -> np.bool_:
@@ -85,12 +92,28 @@ def filter_convex_dominated(candidates: Union[np.ndarray, List]) -> np.ndarray:
         ndarray: A convex coverage set.
     """
     candidates = np.array(candidates)
-    if len(candidates) > 2:
-        hull = ConvexHull(candidates)
-        ccs = candidates[hull.vertices]
-    else:
-        ccs = candidates
-    return filter_pareto_dominated(ccs)
+    if len(candidates) <= 2:
+        return filter_pareto_dominated(candidates)
+
+    try:
+        vertices = ConvexHull(candidates).vertices
+    except QhullError:
+        # A small archive or dependent objectives can span a lower-dimensional affine space.
+        offsets = candidates.astype(float) - candidates[0]
+        basis = orth(offsets.T)
+        rank = basis.shape[1]
+        if rank == candidates.shape[1]:
+            raise
+        if rank == 0:
+            return candidates[:1]
+        projected = offsets @ basis
+        if rank == 1:
+            vertices = [projected.argmin(), projected.argmax()]
+        else:
+            vertices = ConvexHull(projected).vertices
+
+    # Dominance is defined in the original objectives, not in the projected coordinates.
+    return filter_pareto_dominated(candidates[vertices])
 
 
 def get_non_dominated(candidates: set) -> set:
