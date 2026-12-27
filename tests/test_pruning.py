@@ -5,6 +5,7 @@ from scipy.spatial import ConvexHull
 from scipy.stats import halfnorm
 
 from morl_baselines.common.pareto import (
+    ParetoArchive,
     filter_convex_dominated,
     filter_pareto_dominated,
 )
@@ -98,6 +99,27 @@ class TestPruning(unittest.TestCase):
         )
         computed_points = filter_convex_dominated(np.vstack((nd_points, d_points)))
         self.assertEqual(self.make_set(nd_points), self.make_set(computed_points))
+
+    def test_convex_archive_with_three_objectives(self):
+        archive = ParetoArchive(convex_hull=True)
+        for i, evaluation in enumerate(np.eye(3)):
+            archive.add(i, evaluation)
+        archive.add(3, np.array([0.5, 0.5, 0.0]))
+
+        self.assertEqual(archive.individuals, [0, 1, 2])
+        np.testing.assert_array_equal(archive.evaluations, np.eye(3))
+
+    def test_collinear_convex_hull(self):
+        points = np.array([[2, 0], [1, 1], [0, 2], [2, 0]], dtype=np.uint8)
+        self.assertEqual(self.make_set(filter_convex_dominated(points)), {(2, 0), (0, 2)})
+
+    def test_constant_convex_hull(self):
+        points = np.array([[1, 2]] * 3)
+        np.testing.assert_array_equal(filter_convex_dominated(points), [[1, 2]])
+
+    def test_pareto_pruning_uses_original_objectives(self):
+        points = np.array([[1, 1, 3], [2, 1, 3], [1, 2, 3], [2, 2, 3]])
+        np.testing.assert_array_equal(filter_convex_dominated(points), [[2, 2, 3]])
 
     def test_large_pf(self):
         num_nd_points = 1000
